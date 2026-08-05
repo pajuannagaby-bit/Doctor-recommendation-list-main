@@ -413,6 +413,66 @@ const SYNONYMS = {
   "foot":"Foot & Ankle","ankle":"Foot & Ankle","flat foot":"Foot & Ankle","orthopaedic":"Orthopaedic","ortho":"Orthopaedic"
 };
 
+// Default specialisations to populate the dropdown
+const DEFAULT_SPECS = [
+  "Anaesthesiology (Pain Management)",
+  "Cardiology",
+  "Cardiothoracic Surgery",
+  "Dentistry (Oral & Maxillofacial Surgery)",
+  "Dermatology",
+  "Ear, Nose & Throat",
+  "Ear, Nose & Throat (Paediatric)",
+  "Emergency Medicine",
+  "Endocrinology",
+  "Gastroenterology",
+  "General Surgery",
+  "General Surgery (Breast)",
+  "General Surgery (Colorectal)",
+  "General Surgery (Endocrine & Hernia)",
+  "General Surgery (Endocrine)",
+  "General Surgery (Gastrointestinal)",
+  "General Surgery (Head & Neck)",
+  "General Surgery (Hepato-Pancreato-Billiary)",
+  "General Surgery (Liver, Pancreas, Biliary)",
+  "General Surgery (Vascular)",
+  "Haematology",
+  "Hand Surgery",
+  "Infectious Diseases",
+  "Internal Medicine",
+  "Interventional Cardiology",
+  "Neonatology",
+  "Neurology",
+  "Neurosurgery",
+  "Obstetrics & Gynaecology",
+  "Oncology",
+  "Ophthalmology (Eye - Paediatric)",
+  "Ophthalmology (Eye)",
+  "Orthopaedic (Foot & Ankle Surgery)",
+  "Orthopaedic (Hip & Knee Surgery)",
+  "Orthopaedic (Paediatric)",
+  "Orthopaedic (Shoulder & Elbow Surgery)",
+  "Orthopaedic (Spine Surgery)",
+  "Orthopaedic (Sports Medicine & Surgery)",
+  "Orthopaedic (Trauma Surgery)",
+  "Orthopaedic (Tumour Surgery)",
+  "Orthopaedic Surgery",
+  "Paediatric (Gastroenterology)",
+  "Paediatric (Nephrology)",
+  "Paediatric (Rheumatology)",
+  "Paediatric Medicine",
+  "Paediatric Surgery",
+  "Palliative Medicine",
+  "Plastic Surgery",
+  "Plastic Surgery (Breast)",
+  "Psychiatry",
+  "Radiation Oncology",
+  "Renal Medicine",
+  "Respiratory Medicine",
+  "Rheumatology",
+  "Surgical Oncology",
+  "Urology"
+];
+
 let activeSpec = "All";
 let genderFilter = "All";
 
@@ -449,7 +509,7 @@ function populateSpecOptions(){
   const sel = document.getElementById('specSelect');
   if(!sel) return;
   // gather unique full specialisations from DATA
-  const set = new Set(DATA.map(d=> (d.spec||"").trim()).filter(Boolean));
+  const set = new Set([...(DEFAULT_SPECS||[]), ...DATA.map(d=> (d.spec||"").trim()).filter(Boolean)]);
   const specs = Array.from(set).sort();
   const prev = sel.value;
   sel.innerHTML = "";
