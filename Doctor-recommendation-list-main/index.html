@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Doctor Referral Directory</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#F5F6F3;
+    --ink:#17262A;
+    --primary:#0F3D3E;
+    --primary-ink:#EAF3F1;
+    --accent:#C98B3A;
+    --muted:#5C6B6C;
+    --card:#FFFFFF;
+    --border:#DFE4E0;
+    --tab-w:64px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:'Inter',sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  header{
+    background:var(--primary);
+    color:var(--primary-ink);
+    padding:28px clamp(16px,4vw,48px) 24px;
+  }
+  header .eyebrow{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11px;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    opacity:.75;
+    margin:0 0 6px;
+  }
+  header h1{
+    font-family:'Source Serif 4',serif;
+    font-weight:600;
+    font-size:clamp(24px,3.4vw,34px);
+    margin:0 0 4px;
+    letter-spacing:-0.01em;
+  }
+  header p.sub{
+    margin:0;
+    font-size:14px;
+    opacity:.8;
+    max-width:560px;
+  }
+  .searchwrap{
+    max-width:900px;
+    margin:22px auto 0;
+    padding:0 clamp(16px,4vw,48px);
+  }
+  .searchbox{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    background:#fff;
+    border-radius:10px;
+    padding:14px 18px;
+    box-shadow:0 8px 24px rgba(15,61,62,0.18);
+  }
+  .searchbox svg{flex:none;color:var(--muted);}
+  .searchbox input{
+    border:none;
+    outline:none;
+    font-family:'Inter',sans-serif;
+    font-size:16px;
+    color:var(--ink);
+    width:100%;
+    background:transparent;
+  }
+  .searchbox input::placeholder{color:#9AA6A3;}
+  main{
+    max-width:1100px;
+    margin:0 auto;
+    padding:20px clamp(16px,4vw,48px) 60px;
+    display:flex;
+    gap:22px;
+    align-items:flex-start;
+  }
+  /* signature: rolodex-style specialty tab index on the left */
+  .tabs{
+    flex:none;
+    width:var(--tab-w);
+    display:flex;
+    flex-direction:column;
+    gap:3px;
+    position:sticky;
+    top:20px;
+  }
+  .tabs button{
+    writing-mode:vertical-rl;
+    text-orientation:mixed;
+    background:var(--card);
+    border:1px solid var(--border);
+    border-right:none;
+    border-radius:6px 0 0 6px;
+    padding:10px 6px;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:10px;
+    letter-spacing:.04em;
+    color:var(--muted);
+    cursor:pointer;
+    text-align:left;
+    min-height:64px;
+    transition:all .15s ease;
+  }
+  .tabs button:hover{color:var(--primary);}
+  .tabs button.active{
+    background:var(--primary);
+    color:var(--primary-ink);
+    border-color:var(--primary);
+    font-weight:600;
+  }
+  .content{flex:1;min-width:0;}
+  .filterbar{
+    display:flex;
+    flex-wrap:wrap;
+    gap:8px;
+    align-items:center;
+    margin-bottom:16px;
+  }
+  .chip{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11.5px;
+    padding:6px 12px;
+    border-radius:20px;
+    border:1px solid var(--border);
+    background:#fff;
+    color:var(--muted);
+    cursor:pointer;
+    user-select:none;
+  }
+  .chip.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .meta-row{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    margin-bottom:10px;
+    font-size:12.5px;
+    color:var(--muted);
+  }
+  .meta-row .count{font-weight:600;color:var(--ink);}
+  .upload-btn{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:13px;
+    color:var(--primary);
+    background:linear-gradient(180deg,#ffffff 0%,#f6f7f6 100%);
+    border:1px solid rgba(15,61,62,0.08);
+    border-radius:8px;
+    padding:8px 12px;
+    cursor:pointer;
+    box-shadow:0 6px 14px rgba(15,61,62,0.06);
+    transition:transform .12s ease, box-shadow .12s ease, background .12s ease, color .12s ease;
+  }
+  .upload-btn:hover{transform:translateY(-2px);box-shadow:0 10px 20px rgba(15,61,62,0.12);background:var(--primary);color:#fff;border-color:var(--primary);}
+  #fileInput{display:none;}
+  .cards{display:flex;flex-direction:column;gap:12px;}
+  .card{
+    background:var(--card);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:16px 18px;
+    display:grid;
+    grid-template-columns:1fr auto;
+    gap:6px 16px;
+  }
+  .card h3{
+    grid-column:1;
+    font-family:'Source Serif 4',serif;
+    font-size:17px;
+    margin:0;
+    font-weight:600;
+  }
+  .card .spec{
+    grid-column:1;
+    font-family:'IBM Plex Mono',monospace;
+    font-size:11px;
+    letter-spacing:.03em;
+    color:var(--accent);
+    text-transform:uppercase;
+  }
+  .card .clinic{grid-column:1;font-size:13.5px;color:var(--ink);margin-top:2px;}
+  .card .addr{grid-column:1;font-size:12.5px;color:var(--muted);}
+  .card .remark{
+    grid-column:1;
+    font-size:13px;
+    color:var(--ink);
+    background:#F4F0E7;
+    border-left:3px solid var(--accent);
+    padding:6px 10px;
+    margin-top:6px;
+    border-radius:0 4px 4px 0;
+  }
+  .card .side{
+    grid-column:2;
+    grid-row:1/6;
+    display:flex;
+    flex-direction:column;
+    align-items:flex-end;
+    justify-content:space-between;
+    text-align:right;
+    gap:8px;
+  }
+  .badge{
+    font-family:'IBM Plex Mono',monospace;
+    font-size:10px;
+    padding:3px 8px;
+    border-radius:12px;
+    border:1px solid var(--border);
+    color:var(--muted);
+  }
+  .badge.aia{border-color:var(--primary);color:var(--primary);}
+  .card a.link{
+    font-size:12.5px;
+    color:var(--primary);
+    text-decoration:none;
+    font-weight:600;
+    white-space:nowrap;
+  }
+  .card a.link:hover{text-decoration:underline;}
+  .empty{
+    text-align:center;
+    padding:60px 20px;
+    color:var(--muted);
+  }
+  .empty h3{font-family:'Source Serif 4',serif;color:var(--ink);margin-bottom:6px;}
+
+  .add-overlay{
+    display:none;
+    position:fixed;
+    inset:0;
+    background:rgba(15,38,42,0.45);
+    align-items:flex-start;
+    justify-content:center;
+    padding:6vh 16px;
+    z-index:50;
+    overflow-y:auto;
+  }
+  .add-overlay.open{display:flex;}
+  .add-panel{
+    background:#fff;
+    border-radius:12px;
+    width:100%;
+    max-width:480px;
+    padding:22px 24px 20px;
+    box-shadow:0 20px 60px rgba(0,0,0,0.25);
+  }
+  .add-panel-head{
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    margin-bottom:12px;
+  }
+  .add-panel-head h3{font-family:'Source Serif 4',serif;margin:0;font-size:19px;}
+  .closeX{
+    background:none;border:none;font-size:22px;line-height:1;cursor:pointer;color:var(--muted);
+  }
+  .action-row{display:flex;gap:8px;margin-top:8px;justify-content:flex-end}
+  .action-btn{font-family:'IBM Plex Mono',monospace;font-size:12px;padding:6px 10px;border-radius:8px;border:none;background:#fff;color:var(--muted);cursor:pointer;box-shadow:0 6px 14px rgba(16,24,24,0.06);transition:transform .12s ease,box-shadow .12s ease,opacity .12s ease}
+  .action-btn:hover{transform:translateY(-2px);box-shadow:0 10px 22px rgba(16,24,24,0.09)}
+  .action-btn.edit{background:linear-gradient(180deg,#EAF6F5,#D7EEEC);color:var(--primary);font-weight:600}
+  .action-btn.delete{background:linear-gradient(180deg,#FFF5F6,#FFEFEF);color:#A23E2A;font-weight:600}
+  #addForm{display:flex;flex-direction:column;gap:10px;}
+  #addForm label{
+    display:flex;flex-direction:column;gap:4px;
+    font-family:'IBM Plex Mono',monospace;font-size:10.5px;
+    letter-spacing:.03em;color:var(--muted);text-transform:uppercase;
+  }
+  #addForm input, #addForm select{
+    font-family:'Inter',sans-serif;font-size:14px;color:var(--ink);
+    padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:#fbfbfa;
+  }
+  #specOther{display:none;margin-top:6px}
+  #addForm input:focus, #addForm select:focus{outline:2px solid var(--primary);outline-offset:1px;}
+  .add-panel-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px;}
+  .primary-btn{
+    background:linear-gradient(180deg,var(--primary),#0b2b2b);
+    color:#fff;border:none;border-radius:8px;padding:10px 16px;font-size:14px;font-weight:700;cursor:pointer;
+    box-shadow:0 8px 20px rgba(15,61,62,0.18);transition:transform .12s ease,box-shadow .12s ease,opacity .12s ease;
+  }
+  .primary-btn:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(15,61,62,0.2);opacity:.98}
+  .secondary-btn{
+    background:#fff;border:1px solid var(--border);color:var(--muted);border-radius:8px;padding:9px 14px;font-size:13px;cursor:pointer;transition:background .12s ease,transform .12s ease
+  }
+  .secondary-btn:hover{background:#fbfbfb;transform:translateY(-1px)}
+  .add-note{font-size:11.5px;color:var(--muted);margin:2px 0 0;text-transform:none;letter-spacing:0;font-family:'Inter',sans-serif;}
+  @media (max-width:640px){
+    main{flex-direction:column;}
+    .tabs{
+      flex-direction:row;
+      width:100%;
+      overflow-x:auto;
+      position:static;
+    }
+    .tabs button{
+      writing-mode:horizontal-tb;
+      min-height:auto;
+      white-space:nowrap;
+      border:1px solid var(--border);
+      border-radius:6px;
+    }
+    .card{grid-template-columns:1fr;}
+    .card .side{grid-row:auto;grid-column:1;flex-direction:row;align-items:center;}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <p class="eyebrow">SP-Gaby District &middot; Internal Referral Tool</p>
+  <h1>Doctor Referral Directory</h1>
+  <p class="sub">Type a symptom, condition or specialty — the list narrows as you type. No more scrolling the master sheet.</p>
+  <div class="searchwrap">
+    <div class="searchbox">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <input id="searchInput" type="text" placeholder="e.g. eye, hernia, kids stomach, hand, flat foot..." autofocus>
+    </div>
+  </div>
+</header>
+
+<main>
+  <nav class="tabs" id="tabs"></nav>
+  <div class="content">
+    <div class="filterbar" id="filterbar"></div>
+    <div class="meta-row">
+      <span><span class="count" id="resultCount">0</span> doctors match</span>
+      <div>
+        <button class="upload-btn" id="addBtn">+ Add doctor</button>
+        <button class="upload-btn" id="downloadBtn">Download list</button>
+        <button class="upload-btn" id="uploadBtn">Update list from Excel</button>
+        <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+      </div>
+    </div>
+    <div class="cards" id="cards"></div>
+  </div>
+</main>
+
+<div id="addOverlay" class="add-overlay">
+  <div class="add-panel">
+    <div class="add-panel-head">
+      <h3 id="panelTitle">Add a doctor</h3>
+      <button id="closeAddBtn" class="closeX">&times;</button>
+    </div>
+    <form id="addForm">
+      <input type="hidden" name="editIndex" id="editIndex" value="">
+      <label>Name of doctor *<input required name="name" placeholder="Dr ..."></label>
+      <label>Gender
+        <select name="gender"><option>Male</option><option>Female</option></select>
+      </label>
+      <label>Specialisation *
+        <select required name="spec" id="specSelect"></select>
+        <input type="text" name="specOther" id="specOther" placeholder="Type other specialisation">
+      </label>
+      <label>Clinic name<input name="clinic"></label>
+      <label>Address<input name="addr"></label>
+      <label>AIA Healthcare partner
+        <select name="aia"><option>Yes</option><option>No</option></select>
+      </label>
+      <label>Type
+        <select name="type"><option>Pvt</option><option>Public</option></select>
+      </label>
+      <label>Remarks<input name="remarks" placeholder="e.g. patient, good with kids"></label>
+      <label>Link<input name="link" placeholder="https://..."></label>
+      <div class="add-panel-actions">
+        <button type="button" id="cancelAddBtn" class="secondary-btn">Cancel</button>
+        <button type="submit" id="submitBtn" class="primary-btn">Add to directory</button>
+      </div>
+      <p class="add-note">Saved to this browser tab. Use <strong>Download list</strong> after adding so it's kept in your master Excel too.</p>
+    </form>
+  </div>
+</div>
+
+<script>
+// ---- starter data (from current master sheet) ----
+let DATA = [
+  {name:"Dr James Tan Khiaw Ngiap", gender:"Male", spec:"Urology", clinic:"Advanced Urology Associates (Orchard)", addr:"Mt Elizabeth Orchard #17-14", aia:"Yes", type:"Pvt", remarks:"", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M05487I?s=Urology"},
+  {name:"Dr Lim Beng Hai", gender:"Male", spec:"Hand Surgery", clinic:"Charms - Centre for Hand and Reconstructive Microsurgery", addr:"Paragon #09-08", aia:"Yes", type:"Pvt", remarks:"Good in microsurgery", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M03924A?s=Hand+Surgery"},
+  {name:"Adj A/Prof Low Wong Kein", gender:"Male", spec:"Ear, Nose & Throat", clinic:"Novena ENT - Head & Neck Surgery", addr:"Mt Elizabeth Novena #04-21", aia:"Yes", type:"Pvt", remarks:"", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M03934I?s=Ear%2C+Nose+%26+Throat"},
+  {name:"Dr Aileen Seah", gender:"Female", spec:"General Surgery (Colorectal)", clinic:"Farrer Park & Mt Alvernia Medical", addr:"", aia:"Yes", type:"Pvt", remarks:"Comfortable and good professionalism", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M07222B?s=General+Surgery+%28Colorectal%29"},
+  {name:"Dr Leong Hoe Nam", gender:"Male", spec:"Infectious Diseases", clinic:"Mt Elizabeth Novena", addr:"", aia:"Yes", type:"Pvt", remarks:"Comfortable & good doc", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M07559J?s=Infectious+Diseases"},
+  {name:"Dr Lim Siew Kuan", gender:"Female", spec:"General Surgery (Breast)", clinic:"SK Lim Breast and General Surgicare", addr:"Mt E Novena Specialist Centre #06-53", aia:"Yes", type:"Pvt", remarks:"Patient, very helpful and professional", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M10654B?s=General+Surgery+%28Breast%29"},
+  {name:"Dr Esther Chuwa", gender:"Female", spec:"General Surgery (Breast)", clinic:"Esther Chuwa Breastcare", addr:"Gleneagles Medical Centre #10-03", aia:"Yes", type:"Pvt", remarks:"Patient, caring and professional", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M08891I?s=General+Surgery+%28Breast%29"},
+  {name:"Dr Christina Ong", gender:"Female", spec:"Paediatric (Gastroenterology)", clinic:"Christina Ong Clinic for Children and Gastroenterology", addr:"Mt E Novena Specialist Centre #07-53", aia:"Yes", type:"Pvt", remarks:"Patient, helpful, caring and professional", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M15128I?s=Paediatric+%28Gastroenterology%29"},
+  {name:"Dr Alicia Claire How Su-Wei", gender:"Female", spec:"Ophthalmology (Eye)", clinic:"Dr Alicia Eye Specialist", addr:"Gleneagles Medical Centre #10-06", aia:"Yes", type:"Pvt", remarks:"Very good in treating glaucoma and children's eye issues", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M08913C?s=Ophthalmology+%28Eye%29"},
+  {name:"Dr Julian Theng", gender:"Male", spec:"Ophthalmology (Eye)", clinic:"Eagle Eye Centre", addr:"4 locations", aia:"Yes", type:"Pvt", remarks:"Specialised in LASIK, cornea transplant and multifocal IOL implant", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M06237E?s=Ophthalmology+%28Eye%29"},
+  {name:"Prof Dr Goh Kong Yong", gender:"Male", spec:"Ophthalmology (Eye)", clinic:"Dr Goh Eye Neuro Ophthalmic & Low Vision Specialist", addr:"Mt E Novena Specialist Centre #07-37", aia:"Yes", type:"Pvt", remarks:"Very good in treating elderly-related eye issues and cataract", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M03660I?s=Ophthalmology+%28Eye%29"},
+  {name:"Dr Mark Wong", gender:"Male", spec:"General Surgery (Colorectal)", clinic:"Dr Mark Wong Surgery", addr:"Mt E Novena Specialist Centre #08-31", aia:"Yes", type:"Pvt", remarks:"Ethical, competent and approachable", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M09006I?s=General+Surgery+%28Colorectal%29"},
+  {name:"Dr Charles Tan Tse Kuang", gender:"Male", spec:"General Surgery (Endocrine) - Hernia", clinic:"Charles Tan Surgery", addr:"#09-37 Mt E Novena Specialist Centre", aia:"Yes", type:"Pvt", remarks:"Friendly & kind — even delivered medicine personally to a client's hospital bed", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M07338E?s=General+Surgery+%28Endocrine%29"},
+  {name:"Dr Yung Shing Wai", gender:"Male", spec:"Orthopaedic (Foot & Ankle Surgery)", clinic:"SW Yung Orthopaedics", addr:"3 Mount Elizabeth #05-07", aia:"Yes", type:"Pvt", remarks:"Flat foot doctor", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M04096G?s=Orthopaedic+%28Foot+%26+Ankle+Surgery%29"}
+];
+
+// symptom / common-term -> specialty keyword expansion, so staff don't need exact specialty names
+const SYNONYMS = {
+  "eye":"Ophthalmology","eyes":"Ophthalmology","vision":"Ophthalmology","cataract":"Ophthalmology","glaucoma":"Ophthalmology","lasik":"Ophthalmology","blurry":"Ophthalmology",
+  "ear":"Ear, Nose & Throat","nose":"Ear, Nose & Throat","throat":"Ear, Nose & Throat","sinus":"Ear, Nose & Throat","hearing":"Ear, Nose & Throat","ent":"Ear, Nose & Throat",
+  "hand":"Hand Surgery","wrist":"Hand Surgery","finger":"Hand Surgery","microsurgery":"Hand Surgery",
+  "kidney":"Urology","bladder":"Urology","prostate":"Urology","urinary":"Urology","urine":"Urology",
+  "colon":"Colorectal","colorectal":"Colorectal","bowel":"Colorectal","rectal":"Colorectal","piles":"Colorectal",
+  "breast":"Breast","lump":"Breast",
+  "hernia":"Hernia","thyroid":"Endocrine","endocrine":"Endocrine",
+  "child":"Paediatric","kids":"Paediatric","children":"Paediatric","baby":"Paediatric","paediatric":"Paediatric","pediatric":"Paediatric",
+  "stomach":"Gastroenterology","gut":"Gastroenterology","gastro":"Gastroenterology","digestive":"Gastroenterology",
+  "infection":"Infectious","fever":"Infectious","infectious":"Infectious",
+  "foot":"Foot & Ankle","ankle":"Foot & Ankle","flat foot":"Foot & Ankle","orthopaedic":"Orthopaedic","ortho":"Orthopaedic"
+};
+
+let activeSpec = "All";
+let genderFilter = "All";
+
+function specialtyGroups(){
+  const set = new Set(DATA.map(d => d.spec.split("(")[0].split("-")[0].trim()));
+  return ["All", ...Array.from(set).sort()];
+}
+
+function renderTabs(){
+  const tabs = document.getElementById('tabs');
+  tabs.innerHTML = "";
+  specialtyGroups().forEach(s=>{
+    const b = document.createElement('button');
+    b.textContent = s;
+    if(s===activeSpec) b.classList.add('active');
+    b.onclick = ()=>{ activeSpec = s; render(); };
+    tabs.appendChild(b);
+  });
+}
+
+function renderFilterbar(){
+  const bar = document.getElementById('filterbar');
+  bar.innerHTML = "";
+  ["All","Male","Female"].forEach(g=>{
+    const c = document.createElement('span');
+    c.className = "chip" + (genderFilter===g ? " active" : "");
+    c.textContent = g;
+    c.onclick = ()=>{ genderFilter = g; render(); };
+    bar.appendChild(c);
+  });
+}
+
+function populateSpecOptions(){
+  const sel = document.getElementById('specSelect');
+  if(!sel) return;
+  // gather unique full specialisations from DATA
+  const set = new Set(DATA.map(d=> (d.spec||"").trim()).filter(Boolean));
+  const specs = Array.from(set).sort();
+  const prev = sel.value;
+  sel.innerHTML = "";
+  specs.forEach(s=>{
+    const o = document.createElement('option');
+    o.value = s; o.textContent = s; sel.appendChild(o);
+  });
+  // add an 'Other' option for custom input
+  const otherOpt = document.createElement('option');
+  otherOpt.value = 'Other'; otherOpt.textContent = 'Other'; sel.appendChild(otherOpt);
+  // show/hide custom input when selection changes
+  sel.onchange = ()=>{
+    const oth = document.getElementById('specOther');
+    if(!oth) return;
+    if(sel.value === 'Other'){
+      oth.style.display = 'block';
+      oth.required = true;
+      setTimeout(()=>oth.focus(),60);
+    } else {
+      oth.style.display = 'none';
+      oth.required = false;
+      oth.value = '';
+    }
+  };
+  if(prev) sel.value = prev;
+}
+
+function expandQuery(q){
+  q = q.toLowerCase().trim();
+  const terms = [q];
+  Object.keys(SYNONYMS).forEach(k=>{
+    if(q && k.includes(q) || q.includes(k)){
+      terms.push(SYNONYMS[k].toLowerCase());
+    }
+  });
+  return terms;
+}
+
+function matches(d, query){
+  const haystack = [d.name,d.spec,d.clinic,d.addr,d.remarks].join(" ").toLowerCase();
+  if(activeSpec!=="All" && !d.spec.toLowerCase().includes(activeSpec.toLowerCase())) return false;
+  if(genderFilter!=="All" && d.gender!==genderFilter) return false;
+  if(!query) return true;
+  const terms = expandQuery(query);
+  return terms.some(t => t && haystack.includes(t));
+}
+
+function render(){
+  renderTabs();
+  renderFilterbar();
+  populateSpecOptions();
+  const query = document.getElementById('searchInput').value;
+  const results = DATA.filter(d => matches(d, query));
+  document.getElementById('resultCount').textContent = results.length;
+  const cards = document.getElementById('cards');
+  cards.innerHTML = "";
+  if(results.length===0){
+    cards.innerHTML = '<div class="empty"><h3>No matches</h3><p>Try a broader term, or clear the specialty tab on the left.</p></div>';
+    return;
+  }
+  results.forEach(d=>{
+    const el = document.createElement('div');
+    el.className = "card";
+    const idx = DATA.indexOf(d);
+    el.innerHTML = `
+      <h3>${d.name}</h3>
+      <div class="spec">${d.spec} &middot; ${d.gender}</div>
+      <div class="clinic">${d.clinic}</div>
+      <div class="addr">${d.addr || ""}</div>
+      ${d.remarks ? `<div class="remark">${d.remarks}</div>` : ""}
+      <div class="side">
+        <div>
+          ${d.aia==="Yes" ? '<span class="badge aia">AIA partner</span>' : ""}
+          <span class="badge">${d.type}</span>
+        </div>
+        ${d.link ? `<a class="link" href="${d.link}" target="_blank" rel="noopener">View profile &rarr;</a>` : ""}
+        <div class="action-row">
+          <button class="action-btn edit" data-idx="${idx}">Edit</button>
+          <button class="action-btn delete" data-idx="${idx}">Delete</button>
+        </div>
+      </div>
+    `;
+    cards.appendChild(el);
+    // wire up actions
+    const editBtn = el.querySelector('.action-btn.edit');
+    const delBtn = el.querySelector('.action-btn.delete');
+    if(editBtn) editBtn.addEventListener('click', ()=> editDoctor(idx));
+    if(delBtn) delBtn.addEventListener('click', ()=> deleteDoctor(idx));
+  });
+}
+
+document.getElementById('searchInput').addEventListener('input', render);
+
+// ---- Excel/CSV re-upload so this always matches the latest master sheet ----
+document.getElementById('uploadBtn').addEventListener('click', ()=> document.getElementById('fileInput').click());
+document.getElementById('fileInput').addEventListener('change', (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (evt)=>{
+    try{
+      const wb = XLSX.read(evt.target.result, {type:"binary"});
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(sheet, {defval:""});
+      const mapped = rows.map(r=>({
+        name: r["Name of Doctor"] || r["Name"] || "",
+        gender: r["Gender"] || "",
+        spec: r["Specialisation"] || "",
+        clinic: r["Clinic Name"] || "",
+        addr: r["Address"] || "",
+        aia: r["AIA Healthcare partners"] || "",
+        type: r["Type"] || "",
+        remarks: r["Remarks (comments about doctors)"] || r["Remarks"] || "",
+        link: r["Link"] || ""
+      })).filter(d=>d.name);
+      if(mapped.length){
+        DATA = mapped;
+        activeSpec = "All";
+        document.getElementById('searchInput').value = "";
+        render();
+      } else {
+        alert("No rows recognised — check the column headers match the master sheet format.");
+      }
+    }catch(err){
+      alert("Couldn't read that file: " + err.message);
+    }
+  };
+  reader.readAsBinaryString(file);
+});
+
+// ---- add doctor form ----
+const overlay = document.getElementById('addOverlay');
+document.getElementById('addBtn').onclick = ()=> overlay.classList.add('open');
+document.getElementById('closeAddBtn').onclick = ()=> overlay.classList.remove('open');
+document.getElementById('cancelAddBtn').onclick = ()=> overlay.classList.remove('open');
+overlay.addEventListener('click', (e)=>{ if(e.target === overlay) overlay.classList.remove('open'); });
+// ensure custom spec input cleared when opening add panel
+document.getElementById('addBtn').addEventListener('click', ()=>{
+  const oth = document.getElementById('specOther'); if(oth){oth.style.display='none'; oth.value=''; oth.required = false}
+  document.getElementById('editIndex').value = '';
+  document.getElementById('panelTitle').textContent = 'Add a doctor';
+  document.getElementById('submitBtn').textContent = 'Add to directory';
+});
+
+document.getElementById('addForm').addEventListener('submit', (e)=>{
+  e.preventDefault();
+  const f = new FormData(e.target);
+  // handle 'Other' specialisation value
+  const rawSpec = f.get('spec');
+  const specVal = rawSpec === 'Other' ? (f.get('specOther') || '').trim() : (rawSpec || '').trim();
+  const doc = {
+    name: f.get('name').trim(),
+    gender: f.get('gender'),
+    spec: specVal,
+    clinic: f.get('clinic').trim(),
+    addr: f.get('addr').trim(),
+    aia: f.get('aia'),
+    type: f.get('type'),
+    remarks: f.get('remarks').trim(),
+    link: f.get('link').trim()
+  };
+  if(!doc.name || !doc.spec) return;
+  const editIndex = f.get('editIndex');
+  if(editIndex){
+    const i = parseInt(editIndex,10);
+    if(!isNaN(i) && i>=0 && i<DATA.length){
+      DATA[i] = doc;
+    }
+  } else {
+    DATA.push(doc);
+  }
+  saveToStorage();
+  e.target.reset();
+  document.getElementById('editIndex').value = '';
+  document.getElementById('panelTitle').textContent = 'Add a doctor';
+  document.getElementById('submitBtn').textContent = 'Add to directory';
+  overlay.classList.remove('open');
+  activeSpec = "All";
+  // re-render and make sure the spec dropdown includes and shows the typed value
+  render();
+  try{
+    const sel = document.getElementById('specSelect');
+    if(sel && specVal){
+      // if the option exists (render added it from DATA), select it
+      const has = Array.from(sel.options).some(o=>o.value === specVal);
+      if(has) sel.value = specVal;
+    }
+  }catch(err){/* ignore */}
+});
+
+function editDoctor(index){
+  const doc = DATA[index];
+  if(!doc) return;
+  document.getElementById('panelTitle').textContent = 'Edit doctor';
+  document.getElementById('submitBtn').textContent = 'Save changes';
+  document.getElementById('editIndex').value = index;
+  const form = document.getElementById('addForm');
+  form.name.value = doc.name || '';
+  form.gender.value = doc.gender || 'Male';
+  // set specialization: if not present in select options, switch to Other and populate text input
+  const sel = document.getElementById('specSelect');
+  const oth = document.getElementById('specOther');
+  if(sel){
+    const has = Array.from(sel.options).some(o=>o.value === (doc.spec||''));
+    if(has){ sel.value = doc.spec || sel.options[0].value; if(oth){oth.style.display='none'; oth.value=''; oth.required=false} }
+    else { sel.value = 'Other'; if(oth){oth.style.display='block'; oth.value = doc.spec || ''; oth.required = true} }
+  }
+  form.clinic.value = doc.clinic || '';
+  form.addr.value = doc.addr || '';
+  form.aia.value = doc.aia || 'No';
+  form.type.value = doc.type || 'Pvt';
+  form.remarks.value = doc.remarks || '';
+  form.link.value = doc.link || '';
+  overlay.classList.add('open');
+}
+
+function deleteDoctor(index){
+  const doc = DATA[index];
+  if(!doc) return;
+  if(!confirm(`Delete "${doc.name}" from directory? This can't be undone.`)) return;
+  DATA.splice(index,1);
+  saveToStorage();
+  render();
+}
+// ---- best-effort persistence (works when this file is open inside a Claude artifact view;
+// falls back to in-session only if window.storage isn't available, e.g. a plain downloaded file) ----
+async function saveToStorage(){
+  try{
+    if(window.storage) await window.storage.set('doctor-directory-data', JSON.stringify(DATA), true);
+  }catch(err){ /* not available in this context — Download list remains the reliable save */ }
+}
+async function loadFromStorage(){
+  try{
+    if(window.storage){
+      const res = await window.storage.get('doctor-directory-data', true);
+      if(res && res.value){
+        const parsed = JSON.parse(res.value);
+        if(Array.isArray(parsed) && parsed.length) DATA = parsed;
+      }
+    }
+  }catch(err){ /* no stored data yet, or storage unavailable — starter data stays */ }
+  render();
+}
+
+// ---- download current list as .xlsx, matching the master sheet's columns ----
+document.getElementById('downloadBtn').addEventListener('click', ()=>{
+  const rows = DATA.map(d=>({
+    "Name of Doctor": d.name,
+    "Gender": d.gender,
+    "Specialisation": d.spec,
+    "Clinic Name": d.clinic,
+    "Address": d.addr,
+    "AIA Healthcare partners": d.aia,
+    "Type": d.type,
+    "Remarks (comments about doctors)": d.remarks,
+    "Link": d.link
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "Recommended doctor list");
+  XLSX.writeFile(wb, "doctor-directory-updated.xlsx");
+});
+
+loadFromStorage();
+</script>
+</body>
+</html>
