@@ -7,6 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-database-compat.js"></script>
 <style>
   :root{
     --bg:#F5F6F3;
@@ -380,6 +382,19 @@
 </div>
 
 <script>
+// ---- shared cloud database: everyone who opens this page reads/writes the same list ----
+const firebaseConfig = {
+  apiKey: "AIzaSyCvAU8yDoZ0mSiow-1_BpU6ntLZk8i-55E",
+  authDomain: "doctor-directory-56a5f.firebaseapp.com",
+  databaseURL: "https://doctor-directory-56a5f-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "doctor-directory-56a5f",
+  storageBucket: "doctor-directory-56a5f.firebasestorage.app",
+  messagingSenderId: "968729964009",
+  appId: "1:968729964009:web:ae35bb92ba52b6d0912f78"
+};
+firebase.initializeApp(firebaseConfig);
+const doctorsRef = firebase.database().ref('doctors');
+
 // ---- starter data (from current master sheet) ----
 let DATA = [
   {name:"Dr James Tan Khiaw Ngiap", gender:"Male", spec:"Urology", clinic:"Advanced Urology Associates (Orchard)", addr:"Mt Elizabeth Orchard #17-14", aia:"Yes", type:"Pvt", remarks:"", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M05487I?s=Urology"},
@@ -652,6 +667,7 @@ document.getElementById('fileInput').addEventListener('change', (e)=>{
         DATA = mapped;
         activeSpec = "All";
         document.getElementById('searchInput').value = "";
+        saveToStorage();
         render();
       } else {
         alert("No rows recognised — check the column headers match the master sheet format.");
@@ -757,24 +773,38 @@ function deleteDoctor(index){
   saveToStorage();
   render();
 }
-// ---- best-effort persistence (works when this file is open inside a Claude artifact view;
-// falls back to in-session only if window.storage isn't available, e.g. a plain downloaded file) ----
+// ---- persistence: Firebase Realtime Database is the shared source of truth
+// everyone reads/writes, so an addition on one laptop shows up on everyone else's.
+// localStorage is only a fast local cache for instant paint before the cloud responds. ----
+const STORAGE_KEY = 'doctor-directory-data';
 async function saveToStorage(){
-  try{
-    if(window.storage) await window.storage.set('doctor-directory-data', JSON.stringify(DATA), true);
-  }catch(err){ /* not available in this context — Download list remains the reliable save */ }
+  const json = JSON.stringify(DATA);
+  try{ localStorage.setItem(STORAGE_KEY, json); }catch(err){ /* ignore */ }
+  try{ await doctorsRef.set(DATA); }catch(err){ /* offline — local copy still saved, will retry via full save next time */ }
 }
-async function loadFromStorage(){
+function loadFromStorage(){
   try{
-    if(window.storage){
-      const res = await window.storage.get('doctor-directory-data', true);
-      if(res && res.value){
-        const parsed = JSON.parse(res.value);
-        if(Array.isArray(parsed) && parsed.length) DATA = parsed;
-      }
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw){
+      const parsed = JSON.parse(raw);
+      if(Array.isArray(parsed) && parsed.length) DATA = parsed;
     }
-  }catch(err){ /* no stored data yet, or storage unavailable — starter data stays */ }
+  }catch(err){ /* no local cache yet — starter data stays until the cloud responds */ }
   render();
+
+  // live sync: fires immediately with current cloud data, then again whenever anyone
+  // (on any device) adds/edits/deletes a doctor, so every open tab stays up to date
+  doctorsRef.on('value', (snapshot)=>{
+    const cloudData = snapshot.val();
+    if(Array.isArray(cloudData) && cloudData.length){
+      DATA = cloudData;
+      try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(DATA)); }catch(err){ /* ignore */ }
+      render();
+    } else if(cloudData === null){
+      // nothing in the cloud yet — seed it with the starter/local list
+      doctorsRef.set(DATA).catch(()=>{});
+    }
+  });
 }
 
 // ---- download current list as .xlsx, matching the master sheet's columns ----
