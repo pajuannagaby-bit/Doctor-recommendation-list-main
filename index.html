@@ -537,11 +537,31 @@ function populateSpecOptions(){
   if(prev) sel.value = prev;
 }
 
-function expandQuery(q){
-  q = q.toLowerCase().trim();
-  const terms = [q];
+function tokenize(s){
+  return (s.toLowerCase().match(/[a-z0-9]+/g)) || [];
+}
+
+// haystack word must start with the typed term, so typing part of a word still
+// narrows results as you type. One-directional on purpose: matching the other way
+// (term starts with a short haystack word) would let a stray initial like the "E"
+// in "Mt E Novena" match almost anything.
+function wordStarts(haystackWords, term){
+  return haystackWords.some(w => w.startsWith(term));
+}
+
+// a synonym target can be a multi-word phrase (e.g. "Hand Surgery"); require every
+// word of that phrase to be present, so it can't match on one generic word alone
+function phraseMatches(haystackWords, phrase){
+  const words = tokenize(phrase);
+  return words.length>0 && words.every(w => wordStarts(haystackWords, w));
+}
+
+// expand a single query word into itself plus any synonym targets it relates to
+// (key just needs to start with what's typed so far, matching the narrows-as-you-type UX)
+function expandTerm(word){
+  const terms = [word];
   Object.keys(SYNONYMS).forEach(k=>{
-    if(q && k.includes(q) || q.includes(k)){
+    if(word && k.startsWith(word)){
       terms.push(SYNONYMS[k].toLowerCase());
     }
   });
@@ -549,12 +569,15 @@ function expandQuery(q){
 }
 
 function matches(d, query){
-  const haystack = [d.name,d.spec,d.clinic,d.addr,d.remarks].join(" ").toLowerCase();
   if(activeSpec!=="All" && !d.spec.toLowerCase().includes(activeSpec.toLowerCase())) return false;
   if(genderFilter!=="All" && d.gender!==genderFilter) return false;
-  if(!query) return true;
-  const terms = expandQuery(query);
-  return terms.some(t => t && haystack.includes(t));
+  const queryWords = tokenize(query);
+  if(queryWords.length===0) return true;
+  const haystackWords = tokenize([d.name,d.spec,d.clinic,d.addr,d.remarks].join(" "));
+  // every typed word (or a synonym it triggers) must be found in the doctor's record
+  return queryWords.every(qw =>
+    expandTerm(qw).some(term => phraseMatches(haystackWords, term))
+  );
 }
 
 function render(){
