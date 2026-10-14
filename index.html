@@ -295,6 +295,12 @@
   }
   .secondary-btn:hover{background:#fbfbfb;transform:translateY(-1px)}
   .add-note{font-size:11.5px;color:var(--muted);margin:2px 0 0;text-transform:none;letter-spacing:0;font-family:'Inter',sans-serif;}
+  .sync{display:inline-block;margin-left:10px;font-family:'IBM Plex Mono',monospace;font-size:11px;padding:3px 9px;border-radius:12px;}
+  .sync.ok{background:#E3F1EC;color:var(--primary);}
+  .sync.wait{background:#F4F0E7;color:#8A5A1C;}
+  .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--primary);color:#fff;padding:10px 16px;border-radius:8px;font-size:13.5px;opacity:0;pointer-events:none;transition:all .2s ease;z-index:60;}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  .primary-btn:disabled{opacity:.6;cursor:wait;}
   @media (max-width:640px){
     main{flex-direction:column;}
     .tabs{
@@ -334,17 +340,18 @@
   <div class="content">
     <div class="filterbar" id="filterbar"></div>
     <div class="meta-row">
-      <span><span class="count" id="resultCount">0</span> doctors match</span>
+      <span><span class="count" id="resultCount">0</span> doctors match <span id="syncStatus" class="sync wait">Connecting…</span></span>
       <div>
         <button class="upload-btn" id="addBtn">+ Add doctor</button>
         <button class="upload-btn" id="downloadBtn">Download list</button>
-        <button class="upload-btn" id="uploadBtn">Update list from Excel</button>
+        <button class="upload-btn" id="uploadBtn">Import from Excel</button>
         <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
       </div>
     </div>
     <div class="cards" id="cards"></div>
   </div>
 </main>
+<div id="toast" class="toast" role="status"></div>
 
 <div id="addOverlay" class="add-overlay">
   <div class="add-panel">
@@ -376,7 +383,7 @@
         <button type="button" id="cancelAddBtn" class="secondary-btn">Cancel</button>
         <button type="submit" id="submitBtn" class="primary-btn">Add to directory</button>
       </div>
-      <p class="add-note">Saved to this browser tab. Use <strong>Download list</strong> after adding so it's kept in your master Excel too.</p>
+      <p class="add-note">Saves straight to the shared master list, so everyone sees it right away.</p>
     </form>
   </div>
 </div>
@@ -393,10 +400,10 @@ const firebaseConfig = {
   appId: "1:968729964009:web:ae35bb92ba52b6d0912f78"
 };
 firebase.initializeApp(firebaseConfig);
-const doctorsRef = firebase.database().ref('doctors');
 
-// ---- starter data (from current master sheet) ----
-let DATA = [
+// ---- starter data: only used if the shared master list has never been set up ----
+let DATA = [];
+const STARTER = [
   {name:"Dr James Tan Khiaw Ngiap", gender:"Male", spec:"Urology", clinic:"Advanced Urology Associates (Orchard)", addr:"Mt Elizabeth Orchard #17-14", aia:"Yes", type:"Pvt", remarks:"", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M05487I?s=Urology"},
   {name:"Dr Lim Beng Hai", gender:"Male", spec:"Hand Surgery", clinic:"Charms - Centre for Hand and Reconstructive Microsurgery", addr:"Paragon #09-08", aia:"Yes", type:"Pvt", remarks:"Good in microsurgery", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M03924A?s=Hand+Surgery"},
   {name:"Adj A/Prof Low Wong Kein", gender:"Male", spec:"Ear, Nose & Throat", clinic:"Novena ENT - Head & Neck Surgery", addr:"Mt Elizabeth Novena #04-21", aia:"Yes", type:"Pvt", remarks:"", link:"https://healthcare.aia.com.sg/aiaplus/specialist-detail/M03934I?s=Ear%2C+Nose+%26+Throat"},
@@ -492,7 +499,7 @@ let activeSpec = "All";
 let genderFilter = "All";
 
 function specialtyGroups(){
-  const set = new Set(DATA.map(d => d.spec.split("(")[0].split("-")[0].trim()));
+  const set = new Set(DATA.map(d => (d.spec||"").split("(")[0].split("-")[0].trim()));
   return ["All", ...Array.from(set).sort()];
 }
 
@@ -584,7 +591,7 @@ function expandTerm(word){
 }
 
 function matches(d, query){
-  if(activeSpec!=="All" && !d.spec.toLowerCase().includes(activeSpec.toLowerCase())) return false;
+  if(activeSpec!=="All" && !(d.spec||"").toLowerCase().includes(activeSpec.toLowerCase())) return false;
   if(genderFilter!=="All" && d.gender!==genderFilter) return false;
   const queryWords = tokenize(query);
   if(queryWords.length===0) return true;
@@ -593,6 +600,10 @@ function matches(d, query){
   return queryWords.every(qw =>
     expandTerm(qw).some(term => phraseMatches(haystackWords, term))
   );
+}
+
+function esc(v){
+  return String(v == null ? "" : v).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 
 function render(){
@@ -605,37 +616,37 @@ function render(){
   const cards = document.getElementById('cards');
   cards.innerHTML = "";
   if(results.length===0){
-    cards.innerHTML = '<div class="empty"><h3>No matches</h3><p>Try a broader term, or clear the specialty tab on the left.</p></div>';
+    cards.innerHTML = cloudReady
+      ? '<div class="empty"><h3>No matches</h3><p>Try a broader term, or clear the specialty tab on the left.</p></div>'
+      : '<div class="empty"><h3>Loading the master list…</h3></div>';
     return;
   }
   results.forEach(d=>{
     const el = document.createElement('div');
     el.className = "card";
-    const idx = DATA.indexOf(d);
+    const key = d.key;
+    const safeLink = /^https?:\/\//i.test(d.link || "") ? esc(d.link) : "";
     el.innerHTML = `
-      <h3>${d.name}</h3>
-      <div class="spec">${d.spec} &middot; ${d.gender}</div>
-      <div class="clinic">${d.clinic}</div>
-      <div class="addr">${d.addr || ""}</div>
-      ${d.remarks ? `<div class="remark">${d.remarks}</div>` : ""}
+      <h3>${esc(d.name)}</h3>
+      <div class="spec">${esc(d.spec)} &middot; ${esc(d.gender)}</div>
+      <div class="clinic">${esc(d.clinic)}</div>
+      <div class="addr">${esc(d.addr)}</div>
+      ${d.remarks ? `<div class="remark">${esc(d.remarks)}</div>` : ""}
       <div class="side">
         <div>
           ${d.aia==="Yes" ? '<span class="badge aia">AIA partner</span>' : ""}
-          <span class="badge">${d.type}</span>
+          <span class="badge">${esc(d.type)}</span>
         </div>
-        ${d.link ? `<a class="link" href="${d.link}" target="_blank" rel="noopener">View profile &rarr;</a>` : ""}
+        ${safeLink ? `<a class="link" href="${safeLink}" target="_blank" rel="noopener">View profile &rarr;</a>` : ""}
         <div class="action-row">
-          <button class="action-btn edit" data-idx="${idx}">Edit</button>
-          <button class="action-btn delete" data-idx="${idx}">Delete</button>
+          <button class="action-btn edit">Edit</button>
+          <button class="action-btn delete">Delete</button>
         </div>
       </div>
     `;
     cards.appendChild(el);
-    // wire up actions
-    const editBtn = el.querySelector('.action-btn.edit');
-    const delBtn = el.querySelector('.action-btn.delete');
-    if(editBtn) editBtn.addEventListener('click', ()=> editDoctor(idx));
-    if(delBtn) delBtn.addEventListener('click', ()=> deleteDoctor(idx));
+    el.querySelector('.action-btn.edit').addEventListener('click', ()=> editDoctor(key));
+    el.querySelector('.action-btn.delete').addEventListener('click', ()=> deleteDoctor(key));
   });
 }
 
@@ -664,11 +675,7 @@ document.getElementById('fileInput').addEventListener('change', (e)=>{
         link: r["Link"] || ""
       })).filter(d=>d.name);
       if(mapped.length){
-        DATA = mapped;
-        activeSpec = "All";
-        document.getElementById('searchInput').value = "";
-        saveToStorage();
-        render();
+        importRows(mapped);
       } else {
         alert("No rows recognised — check the column headers match the master sheet format.");
       }
@@ -677,78 +684,88 @@ document.getElementById('fileInput').addEventListener('change', (e)=>{
     }
   };
   reader.readAsBinaryString(file);
+  e.target.value = "";
 });
+
+// merge an Excel/CSV into the master list: doctors already listed (same name) are
+// updated, new names are added, and nobody is ever deleted by an import
+async function importRows(rows){
+  if(!cloudReady){ alert("Still connecting to the shared list. Please try again in a moment."); return; }
+  const byName = new Map(DATA.map(d=>[d.name.trim().toLowerCase(), d.key]));
+  let added = 0, updated = 0;
+  const updates = {};
+  rows.forEach(r=>{
+    const doc = cleanDoc(r);
+    const existing = byName.get(doc.name.toLowerCase());
+    if(existing){ updates[existing] = doc; updated++; }
+    else { updates[directoryRef.push().key] = doc; added++; byName.set(doc.name.toLowerCase(), true); }
+  });
+  if(!confirm(`Import into the master list?\n\n${added} new doctor(s) will be added and ${updated} existing doctor(s) updated.\nNo one will be removed.`)) return;
+  try{
+    await directoryRef.update(updates);
+    activeSpec = "All";
+    document.getElementById('searchInput').value = "";
+    toast(`Imported: ${added} added, ${updated} updated`);
+  }catch(err){ alert("Import failed: " + err.message); }
+}
 
 // ---- add doctor form ----
 const overlay = document.getElementById('addOverlay');
-document.getElementById('addBtn').onclick = ()=> overlay.classList.add('open');
+function openPanel(){
+  if(!cloudReady){ alert("Still connecting to the shared list. Please try again in a moment."); return; }
+  overlay.classList.add('open');
+}
+document.getElementById('addBtn').onclick = ()=>{
+  const oth = document.getElementById('specOther'); if(oth){oth.style.display='none'; oth.value=''; oth.required = false}
+  document.getElementById('addForm').reset();
+  document.getElementById('editIndex').value = '';
+  document.getElementById('panelTitle').textContent = 'Add a doctor';
+  document.getElementById('submitBtn').textContent = 'Add to directory';
+  openPanel();
+};
 document.getElementById('closeAddBtn').onclick = ()=> overlay.classList.remove('open');
 document.getElementById('cancelAddBtn').onclick = ()=> overlay.classList.remove('open');
 overlay.addEventListener('click', (e)=>{ if(e.target === overlay) overlay.classList.remove('open'); });
-// ensure custom spec input cleared when opening add panel
-document.getElementById('addBtn').addEventListener('click', ()=>{
-  const oth = document.getElementById('specOther'); if(oth){oth.style.display='none'; oth.value=''; oth.required = false}
-  document.getElementById('editIndex').value = '';
-  document.getElementById('panelTitle').textContent = 'Add a doctor';
-  document.getElementById('submitBtn').textContent = 'Add to directory';
-});
 
-document.getElementById('addForm').addEventListener('submit', (e)=>{
+document.getElementById('addForm').addEventListener('submit', async (e)=>{
   e.preventDefault();
   const f = new FormData(e.target);
-  // handle 'Other' specialisation value
   const rawSpec = f.get('spec');
   const specVal = rawSpec === 'Other' ? (f.get('specOther') || '').trim() : (rawSpec || '').trim();
-  const doc = {
-    name: f.get('name').trim(),
-    gender: f.get('gender'),
-    spec: specVal,
-    clinic: f.get('clinic').trim(),
-    addr: f.get('addr').trim(),
-    aia: f.get('aia'),
-    type: f.get('type'),
-    remarks: f.get('remarks').trim(),
-    link: f.get('link').trim()
-  };
+  const doc = cleanDoc({
+    name: f.get('name'), gender: f.get('gender'), spec: specVal,
+    clinic: f.get('clinic'), addr: f.get('addr'), aia: f.get('aia'),
+    type: f.get('type'), remarks: f.get('remarks'), link: f.get('link')
+  });
   if(!doc.name || !doc.spec) return;
-  const editIndex = f.get('editIndex');
-  if(editIndex){
-    const i = parseInt(editIndex,10);
-    if(!isNaN(i) && i>=0 && i<DATA.length){
-      DATA[i] = doc;
-    }
-  } else {
-    DATA.push(doc);
-  }
-  saveToStorage();
-  e.target.reset();
-  document.getElementById('editIndex').value = '';
-  document.getElementById('panelTitle').textContent = 'Add a doctor';
-  document.getElementById('submitBtn').textContent = 'Add to directory';
-  overlay.classList.remove('open');
-  activeSpec = "All";
-  // re-render and make sure the spec dropdown includes and shows the typed value
-  render();
+  const key = f.get('editIndex');
+  const btn = document.getElementById('submitBtn');
+  btn.disabled = true;
   try{
-    const sel = document.getElementById('specSelect');
-    if(sel && specVal){
-      // if the option exists (render added it from DATA), select it
-      const has = Array.from(sel.options).some(o=>o.value === specVal);
-      if(has) sel.value = specVal;
-    }
-  }catch(err){/* ignore */}
+    if(key){ await directoryRef.child(key).set(doc); }
+    else { await directoryRef.push(doc); }
+    e.target.reset();
+    document.getElementById('editIndex').value = '';
+    overlay.classList.remove('open');
+    activeSpec = "All";
+    toast(key ? "Changes saved to the master list" : "Doctor added to the master list");
+  }catch(err){
+    alert("Couldn't save to the master list: " + err.message + "\nCheck your internet connection and try again.");
+  }finally{
+    btn.disabled = false;
+  }
 });
 
-function editDoctor(index){
-  const doc = DATA[index];
+function editDoctor(key){
+  const doc = DATA.find(d=>d.key===key);
   if(!doc) return;
+  populateSpecOptions();
   document.getElementById('panelTitle').textContent = 'Edit doctor';
   document.getElementById('submitBtn').textContent = 'Save changes';
-  document.getElementById('editIndex').value = index;
+  document.getElementById('editIndex').value = key;
   const form = document.getElementById('addForm');
-  form.name.value = doc.name || '';
-  form.gender.value = doc.gender || 'Male';
-  // set specialization: if not present in select options, switch to Other and populate text input
+  form.elements['name'].value = doc.name || '';
+  form.elements['gender'].value = doc.gender || 'Male';
   const sel = document.getElementById('specSelect');
   const oth = document.getElementById('specOther');
   if(sel){
@@ -756,54 +773,101 @@ function editDoctor(index){
     if(has){ sel.value = doc.spec || sel.options[0].value; if(oth){oth.style.display='none'; oth.value=''; oth.required=false} }
     else { sel.value = 'Other'; if(oth){oth.style.display='block'; oth.value = doc.spec || ''; oth.required = true} }
   }
-  form.clinic.value = doc.clinic || '';
-  form.addr.value = doc.addr || '';
-  form.aia.value = doc.aia || 'No';
-  form.type.value = doc.type || 'Pvt';
-  form.remarks.value = doc.remarks || '';
-  form.link.value = doc.link || '';
-  overlay.classList.add('open');
+  form.elements['clinic'].value = doc.clinic || '';
+  form.elements['addr'].value = doc.addr || '';
+  form.elements['aia'].value = doc.aia || 'No';
+  form.elements['type'].value = doc.type || 'Pvt';
+  form.elements['remarks'].value = doc.remarks || '';
+  form.elements['link'].value = doc.link || '';
+  openPanel();
 }
 
-function deleteDoctor(index){
-  const doc = DATA[index];
+async function deleteDoctor(key){
+  const doc = DATA.find(d=>d.key===key);
   if(!doc) return;
-  if(!confirm(`Delete "${doc.name}" from directory? This can't be undone.`)) return;
-  DATA.splice(index,1);
-  saveToStorage();
-  render();
+  if(!confirm(`Delete "${doc.name}" from the master list for everyone? This can't be undone.`)) return;
+  try{ await directoryRef.child(key).remove(); toast("Doctor removed from the master list"); }
+  catch(err){ alert("Couldn't delete: " + err.message); }
 }
-// ---- persistence: Firebase Realtime Database is the shared source of truth
-// everyone reads/writes, so an addition on one laptop shows up on everyone else's.
-// localStorage is only a fast local cache for instant paint before the cloud responds. ----
-const STORAGE_KEY = 'doctor-directory-data';
-async function saveToStorage(){
-  const json = JSON.stringify(DATA);
-  try{ localStorage.setItem(STORAGE_KEY, json); }catch(err){ /* ignore */ }
-  try{ await doctorsRef.set(DATA); }catch(err){ /* offline — local copy still saved, will retry via full save next time */ }
-}
-function loadFromStorage(){
-  try{
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if(raw){
-      const parsed = JSON.parse(raw);
-      if(Array.isArray(parsed) && parsed.length) DATA = parsed;
-    }
-  }catch(err){ /* no local cache yet — starter data stays until the cloud responds */ }
-  render();
 
-  // live sync: fires immediately with current cloud data, then again whenever anyone
-  // (on any device) adds/edits/deletes a doctor, so every open tab stays up to date
-  doctorsRef.on('value', (snapshot)=>{
-    const cloudData = snapshot.val();
-    if(Array.isArray(cloudData) && cloudData.length){
-      DATA = cloudData;
-      try{ localStorage.setItem(STORAGE_KEY, JSON.stringify(DATA)); }catch(err){ /* ignore */ }
-      render();
-    } else if(cloudData === null){
-      // nothing in the cloud yet — seed it with the starter/local list
-      doctorsRef.set(DATA).catch(()=>{});
-    }
+// ---- persistence: Firebase Realtime Database is the shared master list.
+// Each doctor is its own record (directory/<id>), and every add, edit or delete
+// writes only that one record, so people working at the same time never
+// overwrite each other's changes. ----
+const directoryRef = firebase.database().ref('directory');
+const legacyRef = firebase.database().ref('doctors'); // old whole-list copy, kept untouched as a backup
+const FIELDS = ["name","gender","spec","clinic","addr","aia","type","remarks","link"];
+let cloudReady = false;
+
+function cleanDoc(d){
+  const out = {};
+  FIELDS.forEach(k=>{ out[k] = String((d && d[k]) || "").trim(); });
+  return out;
+}
+
+function setStatus(text, ok){
+  const el = document.getElementById('syncStatus');
+  if(!el) return;
+  el.textContent = text;
+  el.className = 'sync ' + (ok ? 'ok' : 'wait');
+}
+
+let toastTimer;
+function toast(msg){
+  const el = document.getElementById('toast');
+  if(!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove('show'), 2600);
+}
+
+// one-time move from the old single-list format to one record per doctor.
+// Runs as a transaction so two people opening the page at once can't seed it twice.
+async function migrateIfNeeded(){
+  const snap = await directoryRef.once('value');
+  if(snap.exists()) return;
+  const legacy = (await legacyRef.once('value')).val();
+  const source = (Array.isArray(legacy) ? legacy : legacy ? Object.values(legacy) : STARTER).filter(d=>d && d.name);
+  await directoryRef.transaction(current=>{
+    if(current) return; // someone else already did it
+    const seeded = {};
+    source.forEach((d,i)=>{ seeded['m' + String(i).padStart(4,'0')] = cleanDoc(d); });
+    return seeded;
+  });
+}
+
+async function startSync(){
+  render();
+  setStatus("Connecting to the shared list…", false);
+  let migrated = true;
+  try{ await migrateIfNeeded(); migrated = (await directoryRef.once('value')).exists(); }catch(err){ migrated = false; }
+  if(!migrated){
+    // couldn't set up the shared list (e.g. database permissions): still show the existing doctors, read-only
+    try{
+      const legacy = (await legacyRef.once('value')).val();
+      const list = Array.isArray(legacy) ? legacy : legacy ? Object.values(legacy) : STARTER;
+      DATA = list.filter(d=>d && d.name).map((d,i)=>({key:'legacy'+i, ...cleanDoc(d)}));
+    }catch(err){ DATA = STARTER.map((d,i)=>({key:'starter'+i, ...cleanDoc(d)})); }
+    render();
+    setStatus("Read-only · can't save to the master list right now", false);
+    return;
+  }
+  // live sync: fires with the current master list, then again whenever anyone
+  // on any device adds, edits or deletes a doctor
+  directoryRef.on('value', (snapshot)=>{
+    const val = snapshot.val() || {};
+    DATA = Object.keys(val).sort().map(k=>({key:k, ...cleanDoc(val[k])}));
+    cloudReady = true;
+    setStatus("Live · changes save to the master list for everyone", true);
+    render();
+  }, (err)=>{
+    setStatus("Can't reach the shared list. Check your connection and refresh.", false);
+  });
+  firebase.database().ref('.info/connected').on('value', s=>{
+    if(!cloudReady) return;
+    if(s.val() === true) setStatus("Live · changes save to the master list for everyone", true);
+    else setStatus("Offline · changes will sync when you're back online", false);
   });
 }
 
@@ -826,7 +890,7 @@ document.getElementById('downloadBtn').addEventListener('click', ()=>{
   XLSX.writeFile(wb, "doctor-directory-updated.xlsx");
 });
 
-loadFromStorage();
+startSync();
 </script>
 </body>
 </html>
